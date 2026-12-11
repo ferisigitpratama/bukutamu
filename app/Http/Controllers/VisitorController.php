@@ -91,22 +91,93 @@ class VisitorController extends Controller
             'phone' => ['required', 'string', 'max:25'],
             'address' => ['required', 'string'],
             'visitor_type' => ['required', 'in:perusahaan,perorangan'],
-
-            'company' => [
-                'nullable',
-                'required_if:visitor_type,perusahaan',
-                'string',
-                'max:255',
-            ],
-
+            'company' => ['nullable', 'required_if:visitor_type,perusahaan', 'string', 'max:255'],
             'purpose' => ['required', 'string'],
+            'office_id' => ['required', 'integer', Rule::exists('offices', 'id')->where('is_active', true)],
+            'use_custom_time' => ['nullable', 'boolean'],
+        ], [
+            'name.required' => 'Nama pengunjung wajib diisi.',
+            'phone.required' => 'Nomor telepon wajib diisi.',
+            'address.required' => 'Alamat wajib diisi.',
+            'visitor_type.required' => 'Jenis pengunjung wajib dipilih.',
+            'company.required_if' => 'Nama perusahaan wajib diisi.',
+            'purpose.required' => 'Tujuan kunjungan wajib diisi.',
+            'office_id.required' => 'Kantor tujuan wajib dipilih.',
+            'office_id.exists' => 'Kantor tidak ditemukan atau tidak aktif.',
+        ]);
 
-            'office_id' => [
-                'required',
-                'integer',
-                Rule::exists('offices', 'id')
-                    ->where('is_active', true),
-            ],
+        $office = Office::findOrFail($validated['office_id']);
+        $useCustomTime = $request->boolean('use_custom_time');
+        $securityId = null;
+
+        if ($office->code === 'MOROTAI') {
+            $securityData = $request->validate([
+                'security_id' => [
+                    'required',
+                    'integer',
+                    Rule::exists('security_personnel', 'id')
+                        ->where('office_id', $office->id)
+                        ->where('is_active', true),
+                ],
+            ], [
+                'security_id.required' => 'Nama security wajib dipilih.',
+                'security_id.exists' => 'Security tidak valid atau tidak aktif.',
+            ]);
+
+            $securityId = $securityData['security_id'];
+        }
+
+        if ($useCustomTime) {
+            $timeData = $request->validate([
+                'visit_date' => ['required', 'date_format:Y-m-d'],
+                'visit_time' => ['required', 'date_format:H:i'],
+            ], [
+                'visit_date.required' => 'Tanggal kunjungan wajib diisi.',
+                'visit_time.required' => 'Waktu kunjungan wajib diisi.',
+            ]);
+
+            $visitedAt = Carbon::createFromFormat(
+                'Y-m-d H:i',
+                $timeData['visit_date'] . ' ' . $timeData['visit_time'],
+                config('app.timezone')
+            );
+        } else {
+            $visitedAt = now();
+        }
+
+        Visitor::create([
+            'name' => $validated['name'],
+            'phone' => $validated['phone'],
+            'address' => $validated['address'],
+            'visitor_type' => $validated['visitor_type'],
+            'company' => $validated['visitor_type'] === 'perusahaan'
+                ? ($validated['company'] ?? null)
+                : null,
+            'purpose' => $validated['purpose'],
+            'receptionist_id' => Auth::id(),
+            'office_id' => $office->id,
+            'security_id' => $securityId,
+            'visited_at' => $visitedAt,
+        ]);
+
+        return redirect()->route('visitors.index')
+            ->with('success', 'Data pengunjung berhasil disimpan.');
+    }
+
+    /**
+     * Memperbarui data pengunjung dari halaman input maupun history.
+     */
+    public function update(Request $request, Visitor $visitor)
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'phone' => ['required', 'string', 'max:25'],
+            'address' => ['required', 'string'],
+            'visitor_type' => ['required', 'in:perusahaan,perorangan'],
+            'company' => ['nullable', 'required_if:visitor_type,perusahaan', 'string', 'max:255'],
+            'purpose' => ['required', 'string'],
+            'office_id' => ['required', 'integer', Rule::exists('offices', 'id')->where('is_active', true)],
+            'use_custom_time' => ['nullable', 'boolean'],
         ], [
             'name.required' => 'Nama pengunjung wajib diisi.',
             'phone.required' => 'Nomor telepon wajib diisi.',
@@ -120,70 +191,74 @@ class VisitorController extends Controller
 
         $office = Office::findOrFail($validated['office_id']);
 
-        $securityId = null;
+        $updateData = [
+            'name' => $validated['name'],
+            'phone' => $validated['phone'],
+            'address' => $validated['address'],
+            'visitor_type' => $validated['visitor_type'],
+            'company' => $validated['visitor_type'] === 'perusahaan'
+                ? ($validated['company'] ?? null)
+                : null,
+            'purpose' => $validated['purpose'],
+            'office_id' => $office->id,
 
-        /*
-         * MOROTAI:
-         * Tanggal dan waktu diisi manual.
-         * Security wajib dipilih.
-         */
+            // Kimaja tidak memiliki petugas security.
+            'security_id' => null,
+        ];
+
         if ($office->code === 'MOROTAI') {
-            $morotaiData = $request->validate([
-                'visit_date' => [
-                    'required',
-                    'date_format:Y-m-d',
-                ],
-
-                'visit_time' => [
-                    'required',
-                    'date_format:H:i',
-                ],
-
+            $securityData = $request->validate([
                 'security_id' => [
                     'required',
                     'integer',
                     Rule::exists('security_personnel', 'id')
                         ->where('office_id', $office->id)
-                        ->where('is_active', true),
+                        ->where(function ($query) use ($visitor) {
+                            $query->where('is_active', true);
+
+                            if ($visitor->security_id) {
+                                $query->orWhere('id', $visitor->security_id);
+                            }
+                        }),
                 ],
+            ], [
+                'security_id.required' => 'Nama security wajib dipilih.',
+                'security_id.exists' => 'Security tidak valid untuk kantor Morotai.',
+            ]);
+
+            $updateData['security_id'] = $securityData['security_id'];
+        }
+
+        // Waktu tersimpan dipertahankan kecuali pengguna memilih waktu custom.
+        if ($request->boolean('use_custom_time')) {
+            $timeData = $request->validate([
+                'visit_date' => ['required', 'date_format:Y-m-d'],
+                'visit_time' => ['required', 'date_format:H:i'],
             ], [
                 'visit_date.required' => 'Tanggal kunjungan wajib diisi.',
                 'visit_time.required' => 'Waktu kunjungan wajib diisi.',
-                'security_id.required' => 'Nama security wajib dipilih.',
-                'security_id.exists' => 'Security tidak valid atau tidak aktif.',
             ]);
 
-            $visitedAt = Carbon::createFromFormat(
+            $updateData['visited_at'] = Carbon::createFromFormat(
                 'Y-m-d H:i',
-                $morotaiData['visit_date'] . ' ' . $morotaiData['visit_time'],
+                $timeData['visit_date'] . ' ' . $timeData['visit_time'],
                 config('app.timezone')
             );
-
-            $securityId = $morotaiData['security_id'];
-        } else {
-            /*
-             * KIMAJA:
-             * Waktu kunjungan otomatis menggunakan waktu server.
-             */
-            $visitedAt = now();
         }
 
-        Visitor::create([
-            'name' => $validated['name'],
-            'phone' => $validated['phone'],
-            'address' => $validated['address'],
-            'visitor_type' => $validated['visitor_type'],
-            'company' => $validated['company'] ?? null,
-            'purpose' => $validated['purpose'],
-            'receptionist_id' => Auth::id(),
-            'office_id' => $office->id,
-            'security_id' => $securityId,
-            'visited_at' => $visitedAt,
-        ]);
+        $visitor->update($updateData);
 
-        return redirect()
-            ->route('visitors.index')
-            ->with('success', 'Data pengunjung berhasil disimpan.');
+        return back()->with('success', 'Data pengunjung berhasil diperbarui.');
+    }
+
+    /**
+     * Menghapus data pengunjung.
+     */
+    public function destroy(Visitor $visitor)
+    {
+        $visitor->delete();
+
+        return back()->with('success', 'Data pengunjung berhasil dihapus.');
     }
 
     /**
@@ -371,6 +446,39 @@ class VisitorController extends Controller
             ->filter(fn ($visitor) => $visitor->office?->code === 'MOROTAI')
             ->values();
 
+        /*
+         * Ambil security aktif Morotai.
+         * Security nonaktif tetap disertakan jika masih
+         * terhubung dengan salah satu riwayat pengunjung.
+         */
+        $usedSecurityIds = $visitors
+            ->pluck('security_id')
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        $securityPersonnel = SecurityPersonnel::whereHas(
+            'office',
+            function ($query) {
+                $query->where('code', 'MOROTAI');
+            }
+        )
+            ->where(function ($query) use ($usedSecurityIds) {
+                $query->where('is_active', true);
+
+                if (!empty($usedSecurityIds)) {
+                    $query->orWhereIn('id', $usedSecurityIds);
+                }
+            })
+            ->orderBy('name')
+            ->get([
+                'id',
+                'name',
+                'office_id',
+                'is_active',
+            ]);
+
         return Inertia::render('visitors/history', [
             'period' => $range['period'],
             'startDate' => $range['startDate']?->format('Y-m-d'),
@@ -385,6 +493,8 @@ class VisitorController extends Controller
                 ->get(['id', 'name', 'code']),
 
             'selectedOfficeId' => $officeId,
+
+            'securityPersonnel' => $securityPersonnel,
 
             'totalVisitors' => $visitors->count(),
 

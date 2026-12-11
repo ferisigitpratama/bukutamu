@@ -1,6 +1,6 @@
 
-import { Head, useForm, Link } from '@inertiajs/react';
-import { type FormEvent } from 'react';
+import { Head, useForm, Link, router } from '@inertiajs/react';
+import { useEffect, type FormEvent } from 'react';
 import {
     UserPlus,
     Users,
@@ -12,6 +12,8 @@ import {
     Clock,
     Phone,
     Shield,
+    Pencil,
+    Trash2,
 } from 'lucide-react';
 
 interface Office {
@@ -66,7 +68,14 @@ export default function VisitorIndex({
     securityPersonnel,
     flash,
 }: Props) {
-    const { data, setData, post, processing, errors, reset } = useForm({
+    const {
+        data,
+        setData,
+        post,
+        processing,
+        errors,
+        reset,
+    } = useForm({
         office_id: '',
         name: '',
         phone: '',
@@ -74,6 +83,7 @@ export default function VisitorIndex({
         visitor_type: 'perorangan',
         company: '',
         purpose: '',
+        use_custom_time: false,
         visit_date: '',
         visit_time: '',
         security_id: '',
@@ -85,26 +95,35 @@ export default function VisitorIndex({
 
     const isMorotai = selectedOffice?.code === 'MOROTAI';
 
+    // WAKTU OTOMATIS WIB
+    const currentDateTime = new Date().toLocaleString('id-ID', {
+        weekday: 'long',
+        day: '2-digit',
+        month: 'long',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone: 'Asia/Jakarta',
+    });
+
     const submit = (e: FormEvent) => {
         e.preventDefault();
 
         post('/visitors', {
+            preserveScroll: true,
             onSuccess: () => reset(),
         });
     };
 
-    // FORMAT TANGGAL DAN WAKTU WIB
     const formatDate = (date: string) => {
-        return (
-            new Date(date).toLocaleString('id-ID', {
-                day: '2-digit',
-                month: 'short',
-                year: 'numeric',
-                hour: '2-digit',
-                minute: '2-digit',
-                timeZone: 'Asia/Jakarta',
-            }) + ' WIB'
-        );
+        return new Date(date).toLocaleString('id-ID', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+            timeZone: 'Asia/Jakarta',
+        }) + ' WIB';
     };
 
     const inputClass =
@@ -122,25 +141,33 @@ export default function VisitorIndex({
         );
     };
 
-    // WARNA BADGE KANTOR
     const getOfficeBadgeClass = (code: string) => {
         switch (code) {
             case 'KIMAJA':
                 return 'bg-blue-500/10 text-blue-600 dark:text-blue-400';
-
             case 'MOROTAI':
                 return 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400';
-
             default:
                 return 'bg-muted text-muted-foreground';
         }
     };
 
-    // WARNA BADGE JENIS PENGUNJUNG
     const getVisitorTypeBadgeClass = (type: string) => {
         return type === 'perusahaan'
             ? 'bg-purple-500/10 text-purple-600 dark:text-purple-400'
             : 'bg-orange-500/10 text-orange-600 dark:text-orange-400';
+    };
+
+    const deleteVisitor = (visitor: Visitor) => {
+        const confirmed = window.confirm(
+            `Apakah Anda yakin ingin menghapus data pengunjung ${visitor.name}?`,
+        );
+
+        if (!confirmed) return;
+
+        router.delete(`/visitors/${visitor.id}`, {
+            preserveScroll: true,
+        });
     };
 
     return (
@@ -186,7 +213,7 @@ export default function VisitorIndex({
                     </div>
                 )}
 
-                {/* FORM */}
+                {/* FORM INPUT */}
                 <section className="rounded-xl border bg-card shadow-sm">
 
                     <div className="flex items-center gap-3 border-b px-5 py-5 md:px-6">
@@ -225,6 +252,7 @@ export default function VisitorIndex({
                                                 setData((current) => ({
                                                     ...current,
                                                     office_id: String(office.id),
+                                                    use_custom_time: false,
                                                     visit_date: '',
                                                     visit_time: '',
                                                     security_id: '',
@@ -256,7 +284,7 @@ export default function VisitorIndex({
                             {renderError('office_id')}
                         </div>
 
-                        {/* FORM HANYA MUNCUL SETELAH PILIH KANTOR */}
+                        {/* FORM MUNCUL SETELAH PILIH KANTOR */}
                         {selectedOffice && (
                             <>
                                 <div className="rounded-lg border border-primary/20 bg-primary/5 px-4 py-3">
@@ -264,13 +292,11 @@ export default function VisitorIndex({
                                         Form {selectedOffice.name}
                                     </p>
                                     <p className="mt-1 text-xs text-muted-foreground">
-                                        {isMorotai
-                                            ? 'Masukkan waktu kunjungan berdasarkan catatan security.'
-                                            : 'Waktu kunjungan akan tercatat otomatis saat data disimpan.'}
+                                        Lengkapi informasi pengunjung di bawah ini.
                                     </p>
                                 </div>
 
-                                {/* NAMA DAN NOMOR TELEPON */}
+                                {/* NAMA DAN TELEPON */}
                                 <div className="grid gap-5 md:grid-cols-2">
                                     <div>
                                         <label className="mb-2 block text-sm font-medium">
@@ -297,6 +323,7 @@ export default function VisitorIndex({
 
                                         <div className="relative">
                                             <Phone className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+
                                             <input
                                                 type="tel"
                                                 value={data.phone}
@@ -436,21 +463,68 @@ export default function VisitorIndex({
                                     {renderError('purpose')}
                                 </div>
 
-                                {/* KHUSUS MOROTAI */}
-                                {isMorotai && (
-                                    <div className="space-y-5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-5">
-
-                                        <div>
-                                            <div className="flex items-center gap-2 font-semibold">
-                                                <Shield className="size-5 text-emerald-600" />
-                                                Informasi Kunjungan Morotai
-                                            </div>
-                                            <p className="mt-1 text-xs text-muted-foreground">
-                                                Isi berdasarkan catatan kunjungan dari petugas keamanan.
-                                            </p>
+                                {/* WAKTU KUNJUNGAN */}
+                                <div className="space-y-4 rounded-xl border border-primary/20 bg-primary/5 p-5">
+                                    <div>
+                                        <div className="flex items-center gap-2 font-semibold">
+                                            <Clock className="size-5 text-primary" />
+                                            Waktu Kunjungan
                                         </div>
 
-                                        {/* TANGGAL DAN WAKTU */}
+                                        <p className="mt-1 text-xs text-muted-foreground">
+                                            Secara default waktu menggunakan waktu saat data disimpan.
+                                        </p>
+                                    </div>
+
+                                    {/* WAKTU OTOMATIS */}
+                                    <div className="rounded-lg border bg-background p-4">
+                                        <div className="flex items-center justify-between gap-3">
+                                            <div>
+                                                <p className="text-xs text-muted-foreground">
+                                                    Waktu otomatis (WIB)
+                                                </p>
+                                                <p className="mt-1 text-sm font-semibold">
+                                                    {currentDateTime}
+                                                </p>
+                                            </div>
+
+                                            <CheckCircle2 className="size-5 shrink-0 text-green-600" />
+                                        </div>
+                                    </div>
+
+                                    {/* CUSTOM TIME */}
+                                    <label className="flex cursor-pointer items-center gap-3 rounded-lg border bg-background p-4">
+                                        <input
+                                            type="checkbox"
+                                            checked={data.use_custom_time}
+                                            onChange={(e) => {
+                                                setData(
+                                                    'use_custom_time',
+                                                    e.target.checked,
+                                                );
+
+                                                if (!e.target.checked) {
+                                                    setData((current) => ({
+                                                        ...current,
+                                                        visit_date: '',
+                                                        visit_time: '',
+                                                    }));
+                                                }
+                                            }}
+                                            className="size-4 rounded border-input text-primary"
+                                        />
+
+                                        <div>
+                                            <p className="text-sm font-semibold">
+                                                Gunakan waktu custom
+                                            </p>
+                                            <p className="text-xs text-muted-foreground">
+                                                Pilih jika data kunjungan baru dimasukkan belakangan.
+                                            </p>
+                                        </div>
+                                    </label>
+
+                                    {data.use_custom_time && (
                                         <div className="grid gap-5 md:grid-cols-2">
                                             <div>
                                                 <label className="mb-2 block text-sm font-medium">
@@ -459,6 +533,7 @@ export default function VisitorIndex({
 
                                                 <div className="relative">
                                                     <CalendarDays className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+
                                                     <input
                                                         type="date"
                                                         value={data.visit_date}
@@ -466,6 +541,7 @@ export default function VisitorIndex({
                                                             setData('visit_date', e.target.value)
                                                         }
                                                         className={`${inputClass} pl-10`}
+                                                        required
                                                     />
                                                 </div>
 
@@ -474,11 +550,12 @@ export default function VisitorIndex({
 
                                             <div>
                                                 <label className="mb-2 block text-sm font-medium">
-                                                    Waktu Kunjungan <span className="text-red-500">*</span>
+                                                    Jam Kunjungan <span className="text-red-500">*</span>
                                                 </label>
 
                                                 <div className="relative">
                                                     <Clock className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+
                                                     <input
                                                         type="time"
                                                         value={data.visit_time}
@@ -486,14 +563,30 @@ export default function VisitorIndex({
                                                             setData('visit_time', e.target.value)
                                                         }
                                                         className={`${inputClass} pl-10`}
+                                                        required
                                                     />
                                                 </div>
 
                                                 {renderError('visit_time')}
                                             </div>
                                         </div>
+                                    )}
+                                </div>
 
-                                        {/* SECURITY */}
+                                {/* SECURITY MOROTAI */}
+                                {isMorotai && (
+                                    <div className="space-y-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-5">
+                                        <div>
+                                            <div className="flex items-center gap-2 font-semibold">
+                                                <Shield className="size-5 text-emerald-600" />
+                                                Informasi Security Morotai
+                                            </div>
+
+                                            <p className="mt-1 text-xs text-muted-foreground">
+                                                Pilih petugas security yang bertugas saat kunjungan.
+                                            </p>
+                                        </div>
+
                                         <div>
                                             <label className="mb-2 block text-sm font-medium">
                                                 Nama Security <span className="text-red-500">*</span>
@@ -505,6 +598,7 @@ export default function VisitorIndex({
                                                     setData('security_id', e.target.value)
                                                 }
                                                 className={inputClass}
+                                                required
                                             >
                                                 <option value="">
                                                     Pilih petugas security
@@ -513,7 +607,7 @@ export default function VisitorIndex({
                                                 {securityPersonnel.map((security) => (
                                                     <option
                                                         key={security.id}
-                                                        value={security.id}
+                                                        value={String(security.id)}
                                                     >
                                                         {security.name}
                                                     </option>
@@ -521,16 +615,20 @@ export default function VisitorIndex({
                                             </select>
 
                                             {renderError('security_id')}
+
+                                            {securityPersonnel.length === 0 && (
+                                                <p className="mt-2 text-xs text-amber-600">
+                                                    Belum ada security aktif yang terdaftar.
+                                                </p>
+                                            )}
                                         </div>
                                     </div>
                                 )}
 
-                                {/* FORM FOOTER */}
+                                {/* FOOTER FORM */}
                                 <div className="flex flex-col-reverse justify-between gap-4 border-t pt-5 sm:flex-row sm:items-center">
                                     <p className="text-xs text-muted-foreground">
-                                        {isMorotai
-                                            ? '* Tanggal, waktu, dan security diisi berdasarkan catatan kunjungan.'
-                                            : '* Waktu kunjungan dan nama resepsionis tercatat otomatis.'}
+                                        * Waktu dan tanggal dapat disesuaikan jika data dimasukkan terlambat.
                                     </p>
 
                                     <button
@@ -547,7 +645,7 @@ export default function VisitorIndex({
                     </form>
                 </section>
 
-                {/* VISITOR HISTORY */}
+                {/* TABEL RIWAYAT */}
                 <section className="overflow-hidden rounded-xl border bg-card shadow-sm">
                     <div className="flex flex-col justify-between gap-3 border-b p-5 sm:flex-row sm:items-center md:px-6">
                         <div className="flex items-center gap-3">
@@ -593,6 +691,7 @@ export default function VisitorIndex({
                                     <th className="px-5 py-4 font-medium">Waktu</th>
                                     <th className="px-5 py-4 font-medium">Security</th>
                                     <th className="px-5 py-4 font-medium">Petugas Input</th>
+                                    <th className="px-5 py-4 text-center font-medium">Aksi</th>
                                 </tr>
                             </thead>
 
@@ -606,19 +705,14 @@ export default function VisitorIndex({
                                             {(visitors.current_page - 1) * 10 + index + 1}
                                         </td>
 
-                                        {/* BADGE KANTOR */}
                                         <td className="px-5 py-4">
                                             {visitor.office ? (
                                                 <span
-                                                    className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${getOfficeBadgeClass(
-                                                        visitor.office.code,
-                                                    )}`}
+                                                    className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${getOfficeBadgeClass(visitor.office.code)}`}
                                                 >
                                                     {visitor.office.name}
                                                 </span>
-                                            ) : (
-                                                '-'
-                                            )}
+                                            ) : '-'}
                                         </td>
 
                                         <td className="px-5 py-4">
@@ -634,12 +728,9 @@ export default function VisitorIndex({
                                             {visitor.phone || '-'}
                                         </td>
 
-                                        {/* BADGE JENIS PENGUNJUNG */}
                                         <td className="px-5 py-4">
                                             <span
-                                                className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${getVisitorTypeBadgeClass(
-                                                    visitor.visitor_type,
-                                                )}`}
+                                                className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${getVisitorTypeBadgeClass(visitor.visitor_type)}`}
                                             >
                                                 {visitor.visitor_type === 'perusahaan'
                                                     ? 'Perusahaan'
@@ -655,7 +746,7 @@ export default function VisitorIndex({
                                             {visitor.purpose}
                                         </td>
 
-                                        <td className="px-5 py-4 whitespace-nowrap text-muted-foreground">
+                                        <td className="whitespace-nowrap px-5 py-4 text-muted-foreground">
                                             {formatDate(visitor.visited_at)}
                                         </td>
 
@@ -666,12 +757,34 @@ export default function VisitorIndex({
                                         <td className="px-5 py-4 text-muted-foreground">
                                             {visitor.receptionist?.name || '-'}
                                         </td>
+
+                                        {/* AKSI */}
+                                        <td className="px-5 py-4">
+                                            <div className="flex items-center justify-center gap-2">
+                                                <Link
+                                                    href={`/history?period=all&edit_id=${visitor.id}`}
+                                                    className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 px-3 py-2 text-xs font-semibold text-primary transition hover:bg-primary/5"
+                                                >
+                                                    <Pencil className="size-3.5" />
+                                                    Edit
+                                                </Link>
+
+                                                <button
+                                                    type="button"
+                                                    onClick={() => deleteVisitor(visitor)}
+                                                    className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-3 py-2 text-xs font-semibold text-red-600 transition hover:bg-red-500/10"
+                                                >
+                                                    <Trash2 className="size-3.5" />
+                                                    Hapus
+                                                </button>
+                                            </div>
+                                        </td>
                                     </tr>
                                 ))}
 
                                 {visitors.data.length === 0 && (
                                     <tr>
-                                        <td colSpan={10} className="px-5 py-16 text-center">
+                                        <td colSpan={11} className="px-5 py-16 text-center">
                                             <div className="flex flex-col items-center gap-3">
                                                 <div className="flex size-14 items-center justify-center rounded-full bg-muted text-muted-foreground">
                                                     <Users className="size-7" />
